@@ -21,7 +21,10 @@ autossuficiente (por exemplo, para formatar localizações `nome:linha:coluna`).
 - Cada estágio tem um único construtor, que recebe apenas a saída do estágio
   anterior (mais opções): `CobolLines.from_raw(raw)`,
   `CobolNormSource.from_lines(lines)`, etc. Encadear estágios é tarefa do código
-  de orquestração, não dos estágios.
+  de orquestração (`Pipeline`, em `pipeline.py`), não dos estágios.
+- Cada estágio guarda os próprios diagnósticos na sua saída. O `Pipeline` os
+  reúne em ordem de estágio, marcando cada um com o estágio que o emitiu, para
+  que a mensagem formatada indique a origem (`t:2:7: erro: ... [norm]`).
 - Referências para estágios anteriores usam `field(repr=False, compare=False)`.
 - Atalhos para estágios mais antigos podem ser expostos como `@property` (por
   exemplo, `CobolNormSource.raw` é `self.lines.raw`).

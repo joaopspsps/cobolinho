@@ -5,59 +5,64 @@ import textwrap
 from pathlib import Path
 from typing import Any
 
+from .pipeline import Pipeline, Stage
 from .stage0_raw import CobolRawSource
 from .stage1_lines import CobolLines
 from .stage2_norm import CobolNormSource
 from .stage3_tokens import CobolTokens
 
-STAGES = ("raw", "lines", "norm", "tokens")
+STAGE_ARGS = {arg: stage for stage in Stage for arg in (str(stage.value), stage.label)}
+"""Valores aceitos por `--stage` (número ou nome do estágio)."""
 
 
-def dump_lines(source: CobolRawSource) -> int:
-    """Imprime as linhas físicas classificadas, uma por linha."""
-    for line in CobolLines.from_raw(source):
-        body = source.slice(line.span.body).rstrip(" ")
-        indicator = source.slice(line.span.indicator).rstrip(" ")
-        print(f"{line.number:>8} {line.kind.name:<12} {indicator:>1}|{body}")
+def run(
+    raw: CobolRawSource, stage: Stage, *, include_debug: bool = False, include_other: bool = True
+) -> int:
+    """Executa o pipeline até `stage`, imprime a saída do estágio e os diagnósticos.
 
-    return 0
+    Retorna o código de saída: 1 se algum diagnóstico foi emitido, senão 0.
+    """
+    pipeline = Pipeline(raw, include_debug=include_debug, include_other=include_other)
+    match stage:
+        case Stage.RAW:
+            sys.stdout.write(raw.text)
+        case Stage.LINES:
+            dump_lines(pipeline.lines)
+        case Stage.NORM:
+            dump_norm(pipeline.norm)
+        case Stage.TOKENS:
+            dump_tokens(pipeline.tokens)
 
-
-def dump_norm(raw: CobolRawSource, *, include_debug: bool, include_other: bool) -> int:
-    """Imprime as linhas lógicas normalizadas com o intervalo de linhas físicas de origem."""
-    lines = CobolLines.from_raw(raw)
-    norm = CobolNormSource.from_lines(
-        lines, include_debug=include_debug, include_other=include_other
-    )
-    for diagnostic in norm.diagnostics:
+    for diagnostic in pipeline.diagnostics:
         print(diagnostic.format(raw), file=sys.stderr)
 
+    return 1 if pipeline.diagnostics else 0
+
+
+def dump_lines(lines: CobolLines) -> None:
+    """Imprime as linhas físicas classificadas, uma por linha."""
+    for line in lines:
+        body = lines.raw.slice(line.span.body).rstrip(" ")
+        indicator = lines.raw.slice(line.span.indicator).rstrip(" ")
+        print(f"{line.number:>8} {line.kind.name:<12} {indicator:>1}|{body}")
+
+
+def dump_norm(norm: CobolNormSource) -> None:
+    """Imprime as linhas lógicas normalizadas com o intervalo de linhas físicas de origem."""
     for offset, text in norm.iter_logical_lines():
         start = norm.to_raw_position(offset)
         end = norm.to_raw_position(offset + max(len(text) - 1, 0))
         lines_fmt = f"{start.line}" if start.line == end.line else f"{start.line}-{end.line}"
         print(f"{lines_fmt:>11} |{text}")
 
-    return 1 if norm.diagnostics else 0
 
-
-def dump_tokens(source: CobolRawSource, *, include_debug: bool, include_other: bool) -> int:
+def dump_tokens(tokens: CobolTokens) -> None:
     """Imprime os tokens, um por linha, com a posição crua do início de cada um."""
-    lines = CobolLines.from_raw(source)
-    norm = CobolNormSource.from_lines(
-        lines, include_debug=include_debug, include_other=include_other
-    )
-    tokens = CobolTokens.from_norm(norm)
-    for diagnostic in norm.diagnostics + tokens.diagnostics:
-        print(diagnostic.format(source), file=sys.stderr)
-
     for token in tokens:
         start = tokens.to_raw_position(token)
         # Comentários podem ocupar várias linhas lógicas
         text = token.text.replace("\n", "\\n")
         print(f"{start!s:>11} {token.kind.name:<20} {text}")
-
-    return 1 if norm.diagnostics or tokens.diagnostics else 0
 
 
 class _ArgparseFormatter(argparse.HelpFormatter):
@@ -128,8 +133,8 @@ def main() -> int:
     )
     parser.add_argument(
         "--stage",
-        choices=[str(x) for pair in enumerate(STAGES) for x in pair],
-        default="tokens",
+        choices=STAGE_ARGS,
+        default=Stage.TOKENS.label,
         help="""
         Imprime a saída do estágio selecionado, sem avançar para os próximos (número ou nome
         do estágio).
@@ -157,22 +162,12 @@ def main() -> int:
     else:
         raw = CobolRawSource(str(args.path), args.path.read_text(newline="", encoding="utf-8"))
 
-    match args.stage:
-        case "0" | "raw":
-            sys.stdout.write(raw.text)
-            return 0
-        case "1" | "lines":
-            return dump_lines(raw)
-        case "2" | "norm":
-            return dump_norm(
-                raw, include_debug=args.include_debug, include_other=args.include_other
-            )
-        case "3" | "tokens":
-            return dump_tokens(
-                raw, include_debug=args.include_debug, include_other=args.include_other
-            )
-        case _:
-            assert False  # Unreachable
+    return run(
+        raw,
+        STAGE_ARGS[args.stage],
+        include_debug=args.include_debug,
+        include_other=args.include_other,
+    )
 
 
 if __name__ == "__main__":
