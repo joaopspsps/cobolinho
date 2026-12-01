@@ -32,3 +32,12 @@ entry = "uv run ruff format --force-exclude"
 language = "system"
 types_or = ["python", "markdown"]
 require_serial = true
+# Falha se algum item público de `cobolinho` não tiver docstring (ver
+# docs/estilo-de-codigo.md). Comentado até a documentação existente ser completada.
+# [[repos.hooks]]
+# id = "apidoc-missing"
+# name = "apidoc --missing"
+# entry = "uv run scripts/apidoc.py --missing cobolinho"
+# language = "system"
+# files = "^src/cobolinho/.*\\.py$"
+# pass_filenames = false

@@ -9,7 +9,10 @@ class Span:
     """Intervalo semiaberto `[start, end)` de offsets."""
 
     start: int
+    """Offset inicial."""
+
     end: int
+    """Offset final, exclusivo."""
 
     def __post_init__(self) -> None:
         if not 0 <= self.start <= self.end:
